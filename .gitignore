@@ -8,6 +8,11 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+data/cctv/
+data/pipeline_run.log
+*.zip
+yolov8n.pt
+scripts/__pycache__/
 dist/
 build/
 .pytest_cache/

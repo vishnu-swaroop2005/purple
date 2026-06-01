@@ -5,6 +5,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -80,47 +81,61 @@ async def ingest(request: Request):
 
 # ── Store endpoints ──────────────────────────────────────────────────────────
 
-def _today_events(store_id: str) -> list[dict]:
+def _day_events(store_id: str, date: Optional[str] = None) -> list[dict]:
+    """
+    Load events for a given UTC day.
+    date: "YYYY-MM-DD" string. Defaults to today UTC.
+    """
     repo = get_repo()
-    now = datetime.now(timezone.utc)
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return repo.events_for(store_id, start=day_start, end=now)
+    if date:
+        try:
+            day = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day.replace(hour=23, minute=59, second=59)
+    return repo.events_for(store_id, start=day, end=day_end)
 
 
 @app.get("/stores/{store_id}/metrics")
-def metrics(store_id: str):
-    events = _today_events(store_id)
+def metrics(store_id: str, date: Optional[str] = None):
+    events = _day_events(store_id, date)
     result = compute_metrics(events, POS_CSV)
     result["store_id"] = store_id
+    result["date"] = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     result["as_of"] = datetime.now(timezone.utc).isoformat()
     return result
 
 
 @app.get("/stores/{store_id}/funnel")
-def funnel(store_id: str):
-    events = _today_events(store_id)
+def funnel(store_id: str, date: Optional[str] = None):
+    events = _day_events(store_id, date)
     result = compute_funnel(events, POS_CSV)
     result["store_id"] = store_id
+    result["date"] = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     result["as_of"] = datetime.now(timezone.utc).isoformat()
     return result
 
 
 @app.get("/stores/{store_id}/heatmap")
-def heatmap(store_id: str):
-    events = _today_events(store_id)
+def heatmap(store_id: str, date: Optional[str] = None):
+    events = _day_events(store_id, date)
     result = compute_heatmap(events, POS_CSV)
     result["store_id"] = store_id
+    result["date"] = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     result["as_of"] = datetime.now(timezone.utc).isoformat()
     return result
 
 
 @app.get("/stores/{store_id}/anomalies")
-def anomalies(store_id: str):
-    events = _today_events(store_id)
+def anomalies(store_id: str, date: Optional[str] = None):
+    events = _day_events(store_id, date)
     items = compute_anomalies(events, POS_CSV)
     return {
         "store_id": store_id,
         "anomalies": items,
         "count": len(items),
+        "date": date or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "as_of": datetime.now(timezone.utc).isoformat(),
     }

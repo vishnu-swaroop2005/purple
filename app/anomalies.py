@@ -67,7 +67,10 @@ def compute_anomalies(events: list[dict], pos_csv: str = POS_CSV_PATH) -> list[d
 
 
 def _current_queue_depth(events: list[dict]) -> int:
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=5)
+    if not events:
+        return 0
+    latest_ts = max(_ts(e) for e in events)
+    cutoff = latest_ts - timedelta(minutes=5)
     in_queue: set[str] = set()
     for e in sorted(events, key=lambda e: _ts(e)):
         if e.get("is_staff"):
@@ -85,9 +88,14 @@ def _current_queue_depth(events: list[dict]) -> int:
 
 
 def _dead_zones(events: list[dict]) -> list[str]:
-    """Return zone_ids with zero visits in last DEAD_ZONE_WINDOW_MIN minutes."""
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=DEAD_ZONE_WINDOW_MIN)
-    # Collect all known zones from config
+    """Return zone_ids with zero visits in the last DEAD_ZONE_WINDOW_MIN minutes of the event stream."""
+    if not events:
+        return []
+
+    # Use the latest event timestamp as the reference point (works for both live and historical data)
+    latest_ts = max(_ts(e) for e in events)
+    cutoff = latest_ts - timedelta(minutes=DEAD_ZONE_WINDOW_MIN)
+
     try:
         import yaml, os
         cfg_path = os.path.join(os.getenv("CONFIG_DIR", "config"), "store_ST1008.yaml")
@@ -97,6 +105,9 @@ def _dead_zones(events: list[dict]) -> list[str]:
     except Exception:
         all_zones = set()
 
+    if not all_zones:
+        return []
+
     recently_visited: set[str] = set()
     for e in events:
         if e.get("is_staff"):
@@ -104,12 +115,5 @@ def _dead_zones(events: list[dict]) -> list[str]:
         t = _ts(e)
         if t >= cutoff and e.get("zone_id"):
             recently_visited.add(e["zone_id"])
-
-    if not all_zones:
-        return []
-
-    # Only flag dead zones during open hours (simple: if any events at all today, store is open)
-    if not events:
-        return []
 
     return sorted(all_zones - recently_visited)

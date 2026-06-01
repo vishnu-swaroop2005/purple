@@ -74,10 +74,12 @@ def _avg_dwell_by_zone(sessions: list[dict]) -> dict[str, float]:
 
 
 def _current_queue_depth(events: list[dict]) -> int:
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=5)
+    if not events:
+        return 0
+    latest_ts = max(_ts(e) for e in events)
+    cutoff = latest_ts - timedelta(minutes=5)
     in_queue: set[str] = set()
-    sorted_events = sorted(events, key=lambda e: _ts(e))
-    for e in sorted_events:
+    for e in sorted(events, key=lambda e: _ts(e)):
         if e.get("is_staff"):
             continue
         if _ts(e) < cutoff:

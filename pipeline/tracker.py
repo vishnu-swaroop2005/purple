@@ -1,68 +1,60 @@
 """
 pipeline/tracker.py
-ByteTrack wrapper via ultralytics built-in tracker.
+Use ultralytics model.track() for ByteTrack — the correct API in ultralytics 8.x.
+CameraTracker wraps per-camera tracking state.
 """
 from __future__ import annotations
-
-from collections import defaultdict
-from typing import Any
 
 import numpy as np
 
 
-class ByteTrackWrapper:
+class CameraTracker:
     """
-    Wraps ultralytics ByteTrack.
-    update(detections, frame) -> list of {track_id, bbox, confidence}
+    Per-camera tracker using ultralytics model.track().
+    Returns list of {track_id, bbox, confidence} per frame.
     """
 
-    def __init__(self):
-        self._tracker = None
-        self._track_ages: dict[int, int] = defaultdict(int)  # track_id -> frame count
+    def __init__(self, camera_id: str):
+        self.camera_id = camera_id
 
-    def _get_tracker(self):
-        if self._tracker is None:
-            from ultralytics.trackers import BYTETracker
-            from types import SimpleNamespace
-            args = SimpleNamespace(
-                track_high_thresh=0.5,
-                track_low_thresh=0.1,
-                new_track_thresh=0.6,
-                track_buffer=30,
-                match_thresh=0.8,
-                mot20=False,
-            )
-            self._tracker = BYTETracker(args, frame_rate=25)
-        return self._tracker
-
-    def update(self, detections: list[dict], frame: np.ndarray) -> list[dict]:
+    def track_frame(self, frame: np.ndarray, model, conf_threshold: float = 0.25) -> list[dict]:
         """
-        detections: list of {bbox:[x1,y1,x2,y2], confidence:float, class_id:int}
-        Returns: list of {track_id:int, bbox:[x1,y1,x2,y2], confidence:float}
+        Run detection + ByteTrack on a single frame.
+        Returns list of {track_id, bbox:[x1,y1,x2,y2], confidence, class_id}.
+        Only returns person class (class_id == 0).
         """
-        if not detections:
-            return []
-
-        tracker = self._get_tracker()
-        h, w = frame.shape[:2] if frame is not None else (1080, 1920)
-
-        dets_np = np.array([
-            [d["bbox"][0], d["bbox"][1], d["bbox"][2], d["bbox"][3], d["confidence"], d["class_id"]]
-            for d in detections
-        ], dtype=np.float32)
-
         try:
-            tracks = tracker.update(dets_np, (h, w), (h, w))
-        except Exception:
+            results = model.track(
+                frame,
+                persist=True,
+                conf=conf_threshold,
+                classes=[0],          # persons only
+                tracker="bytetrack.yaml",
+                verbose=False,
+            )
+        except Exception as e:
             return []
 
-        results = []
-        for track in tracks:
-            tid = int(track[4])
-            self._track_ages[tid] += 1
-            results.append({
-                "track_id": tid,
-                "bbox": [float(track[0]), float(track[1]), float(track[2]), float(track[3])],
-                "confidence": float(track[5]) if len(track) > 5 else 1.0,
-            })
-        return results
+        tracks = []
+        for result in results:
+            boxes = result.boxes
+            if boxes is None:
+                continue
+            for box in boxes:
+                if box.id is None:
+                    continue
+                tid = int(box.id[0])
+                conf = float(box.conf[0])
+                x1, y1, x2, y2 = box.xyxy[0].tolist()
+                cls = int(box.cls[0])
+                if cls != 0:
+                    continue
+                band = "HIGH" if conf >= 0.6 else ("MED" if conf >= 0.4 else "LOW")
+                tracks.append({
+                    "track_id": tid,
+                    "bbox": [x1, y1, x2, y2],
+                    "confidence": conf,
+                    "class_id": cls,
+                    "confidence_band": band,
+                })
+        return tracks
