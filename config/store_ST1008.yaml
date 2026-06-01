@@ -1,0 +1,44 @@
+store_id: ST1008
+store_name: "Purple Beauty - Bengaluru"
+open_hours:
+  start: "10:00"
+  end: "22:00"
+  timezone: "Asia/Kolkata"
+
+entry_line_y: 480  # pixel row — crossing downward = entry
+
+glass_mask_polygons:
+  - [[0, 0], [200, 0], [200, 100], [0, 100]]
+  - [[900, 0], [1280, 0], [1280, 100], [900, 100]]
+
+zones:
+  ENTRY_ZONE:
+    polygon: [[100, 400], [600, 400], [600, 600], [100, 600]]
+    display_name: "Entry Zone"
+  FOH_MAKEUP:
+    polygon: [[600, 300], [950, 300], [950, 550], [600, 550]]
+    display_name: "Front-of-House Makeup"
+  FACES_CANADA:
+    polygon: [[100, 150], [400, 150], [400, 400], [100, 400]]
+    display_name: "Faces Canada"
+  GOOD_VIBES:
+    polygon: [[400, 150], [700, 150], [700, 400], [400, 400]]
+    display_name: "Good Vibes"
+  NY_BAE:
+    polygon: [[700, 150], [950, 150], [950, 400], [700, 400]]
+    display_name: "NY Bae"
+  DERMdoc:
+    polygon: [[100, 0], [500, 0], [500, 150], [100, 150]]
+    display_name: "DERMdoc"
+  MINIMALIST:
+    polygon: [[500, 0], [950, 0], [950, 150], [500, 150]]
+    display_name: "Minimalist"
+  BILLING:
+    polygon: [[950, 200], [1280, 200], [1280, 600], [950, 600]]
+    display_name: "Billing Counter"
+
+camera_zone_ownership:
+  CAM_01: [ENTRY_ZONE, FOH_MAKEUP]
+  CAM_02: [FACES_CANADA, GOOD_VIBES]
+  CAM_03: [NY_BAE, DERMdoc, MINIMALIST]
+  CAM_04: [BILLING]

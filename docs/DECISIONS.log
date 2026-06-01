@@ -1,0 +1,5 @@
+2024-01-15 | TRACKER: Chose ByteTrack via ultralytics over DeepSORT — no re-ID model needed, keeps Docker image small, satisfies zero-manual-steps gate.
+2024-01-15 | SCHEMA: Session is unit of measure (not raw event count) — REENTRY and staff filtering require per-visitor state that raw counts cannot express.
+2024-01-15 | STORAGE: SQLiteRepo behind Repo interface — zero-infra for Docker gate, single-file swap to Postgres, tmp_path injection for test isolation.
+2024-01-15 | POS: IST→UTC conversion done once at load_and_process_pos boundary — prevents off-by-5h30m bugs in all downstream correlation logic.
+2024-01-15 | HTTP: Return 207 (not 422) for partial ingest failures — bad events are business-data errors; callers receive partial results rather than a hard rejection.
