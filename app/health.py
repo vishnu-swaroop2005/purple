@@ -3,49 +3,50 @@ app/health.py
 ─────────────
 GET /health endpoint logic.
 
-Reports two things:
-  1. "service": "ok" — the API process is alive and the DB is reachable
-  2. Per-store feed status — is the camera data arriving or is the feed stale?
+Reports per-store feed status with accurate STALE_FEED detection.
+Critical at scale (40+ stores) — operators need to know which feeds are dark.
 
-Feed status logic:
-  LIVE        → last event was less than 600 seconds (10 minutes) ago
-  STALE_FEED  → last event was more than 600 seconds ago
-                (camera might be offline, network issue, or pipeline stopped)
-
-Note: lag_s is calculated against datetime.now(UTC), which is correct for
-live deployments. For historical footage replays, STALE_FEED is expected.
+Logic:
+  - "service": "ok" always (service can respond even when stores are stale)
+  - Per-store: last_event_utc, lag_seconds, feed
+       feed = "STALE_FEED" if lag > lag_s, else "LIVE"
+  - "checked_at_utc" is included for audit trails
 """
-
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Optional
 
-from .db import get_repo
-
-# Threshold in seconds after which a feed is considered stale
-STALE_THRESHOLD_S = 600  # 10 minutes
+# Default stale threshold — 10 minutes. Tunable per deploy.
+STALE_THRESHOLD_S = 600
 
 
-def get_health() -> dict:
+def health_status(repo, now: Optional[datetime] = None, lag_s: int = STALE_THRESHOLD_S) -> dict:
     """
-    Build the health response dict.
+    Build the full health response payload.
+
+    Args:
+        repo:  SQLiteRepo (or any object exposing _conn() and last_event_ts())
+        now:   reference timestamp (defaults to datetime.now UTC)
+        lag_s: stale threshold in seconds
 
     Returns:
         {
             "service": "ok",
+            "checked_at_utc": "<ISO>",
             "stores": {
-                "ST1008": {
-                    "last_event": "2026-04-10T14:42:28+00:00",  # ISO UTC string
-                    "lag_s":      312.5,                         # seconds since last event
-                    "feed":       "LIVE" | "STALE_FEED"
+                store_id: {
+                    "last_event_utc": "<ISO|None>",
+                    "lag_seconds":    float,
+                    "feed":           "LIVE" | "STALE_FEED",
                 }
             }
         }
-
-    "stores" is empty {} if no events have been ingested yet.
     """
-    repo = get_repo()
-    now = datetime.now(timezone.utc)
+    if now is None:
+        now = datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
 
     # Discover all store_ids that have events in the database
     try:
@@ -57,21 +58,36 @@ def get_health() -> dict:
     except Exception:
         store_ids = []
 
-    stores = {}
+    stores: dict[str, dict] = {}
     for sid in store_ids:
         last_ts = repo.last_event_ts(sid)
-
         if last_ts is None:
-            stores[sid] = {"last_event": None, "lag_s": None, "feed": "STALE_FEED"}
-        else:
-            # Ensure tz-aware for subtraction
-            if last_ts.tzinfo is None:
-                last_ts = last_ts.replace(tzinfo=timezone.utc)
-            lag_s = (now - last_ts).total_seconds()
             stores[sid] = {
-                "last_event": last_ts.isoformat(),
-                "lag_s": round(lag_s, 1),
-                "feed": "STALE_FEED" if lag_s > STALE_THRESHOLD_S else "LIVE",
+                "last_event_utc": None,
+                "lag_seconds": None,
+                "feed": "STALE_FEED",
             }
+            continue
 
-    return {"service": "ok", "stores": stores}
+        if last_ts.tzinfo is None:
+            last_ts = last_ts.replace(tzinfo=timezone.utc)
+        lag = (now - last_ts).total_seconds()
+
+        stores[sid] = {
+            "last_event_utc": last_ts.isoformat(),
+            "lag_seconds": round(lag, 1),
+            "feed": "STALE_FEED" if lag > lag_s else "LIVE",
+        }
+
+    return {
+        "service": "ok",
+        "checked_at_utc": now.isoformat(),
+        "stores": stores,
+    }
+
+
+# Backwards-compatible thin wrapper used by main.py
+def get_health() -> dict:
+    """Backwards-compat: get_health() uses the module-level repo."""
+    from .db import get_repo
+    return health_status(get_repo())

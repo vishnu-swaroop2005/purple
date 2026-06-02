@@ -46,8 +46,45 @@ from .heatmap import compute_heatmap
 from .anomalies import compute_anomalies
 from .pos import POS_CSV_PATH
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("store_intelligence")
+# ── Structured JSON logging ───────────────────────────────────────────────────
+#
+# All logs are emitted as one JSON object per line on stdout (Docker-friendly).
+# Format: {"ts_utc","level","trace_id","store_id","endpoint","method",
+#          "latency_ms","event_count","status_code","msg"}
+# A trace_id is generated per request and attached to the request.state so it
+# can be retrieved inside error responses.
+
+class _JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "ts_utc":   datetime.now(timezone.utc).isoformat(),
+            "level":    record.levelname,
+            "logger":   record.name,
+            "msg":      record.getMessage(),
+        }
+        # Merge any extras attached via logger.info(..., extra={...})
+        for key in ("trace_id", "store_id", "endpoint", "method",
+                    "latency_ms", "event_count", "status_code"):
+            val = getattr(record, key, None)
+            if val is not None:
+                payload[key] = val
+        return json.dumps(payload, default=str)
+
+
+def _configure_logging() -> logging.Logger:
+    root = logging.getLogger()
+    # Remove uvicorn's default handler so we control the format
+    for h in list(root.handlers):
+        root.removeHandler(h)
+    handler = logging.StreamHandler()
+    handler.setFormatter(_JsonFormatter())
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    return logging.getLogger("store_intelligence")
+
+
+logger = _configure_logging()
+
 
 app = FastAPI(
     title="Store Intelligence API",
@@ -63,19 +100,102 @@ if os.path.isdir(_static_dir):
     app.mount("/static", StaticFiles(directory=_static_dir), name="static")
 
 
-# ── Middleware: structured request logging ─────────────────────────────────────
+# ── Helper to extract store_id from path ──────────────────────────────────────
+
+def _store_id_from_path(path: str) -> Optional[str]:
+    """
+    Extract store_id from URL paths like /stores/{store_id}/metrics.
+    Returns None when the path has no store_id.
+    """
+    parts = path.strip("/").split("/")
+    if len(parts) >= 2 and parts[0] == "stores":
+        return parts[1]
+    return None
+
+
+# ── Middleware: structured request logging with trace_id ──────────────────────
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    trace_id = str(uuid.uuid4())[:8]
+    trace_id = str(uuid.uuid4())
+    request.state.trace_id = trace_id
+
     start = time.perf_counter()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        # Unhandled — log + return structured 503 (never expose stack trace)
+        latency_ms = round((time.perf_counter() - start) * 1000, 1)
+        logger.error(
+            "unhandled exception",
+            extra={
+                "trace_id":    trace_id,
+                "endpoint":    request.url.path,
+                "method":      request.method,
+                "store_id":    _store_id_from_path(request.url.path),
+                "latency_ms":  latency_ms,
+                "status_code": 503,
+            },
+            exc_info=exc,
+        )
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error":     "internal_server_error",
+                "trace_id":  trace_id,
+                "message":   "An unexpected error occurred. Check logs.",
+            },
+            headers={"X-Trace-Id": trace_id},
+        )
+
     latency_ms = round((time.perf_counter() - start) * 1000, 1)
+    response.headers["X-Trace-Id"] = trace_id
+
+    # Pull event_count if it was set on request.state by ingest handler
+    event_count = getattr(request.state, "event_count", None)
+
     logger.info(
-        '{"trace_id":"%s","endpoint":"%s","method":"%s","latency_ms":%s,"status_code":%s}',
-        trace_id, request.url.path, request.method, latency_ms, response.status_code,
+        "request",
+        extra={
+            "trace_id":    trace_id,
+            "endpoint":    request.url.path,
+            "method":      request.method,
+            "store_id":    _store_id_from_path(request.url.path),
+            "latency_ms":  latency_ms,
+            "event_count": event_count,
+            "status_code": response.status_code,
+        },
     )
     return response
+
+
+# ── Global exception handler (HTTPException pass-through, others → 503) ──────
+
+from fastapi.exceptions import HTTPException as FastAPIHTTPException
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    trace_id = getattr(request.state, "trace_id", str(uuid.uuid4()))
+    logger.error(
+        "unhandled exception in handler",
+        extra={
+            "trace_id":    trace_id,
+            "endpoint":    request.url.path,
+            "method":      request.method,
+            "store_id":    _store_id_from_path(request.url.path),
+            "status_code": 503,
+        },
+        exc_info=exc,
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error":    "internal_server_error",
+            "trace_id": trace_id,
+            "message":  "An unexpected error occurred. Check logs.",
+        },
+        headers={"X-Trace-Id": trace_id},
+    )
 
 
 # ── Dashboard UI ───────────────────────────────────────────────────────────────
@@ -164,6 +284,9 @@ async def ingest(request: Request):
     if len(raw_events) > 500:
         raise HTTPException(status_code=400, detail="Batch exceeds 500 events")
 
+    # Stamp event_count for structured logging
+    request.state.event_count = len(raw_events)
+
     result = ingest_events(raw_events, repo=get_repo())
     return JSONResponse(content=result.model_dump(), status_code=207 if result.rejected else 200)
 
@@ -172,12 +295,17 @@ async def ingest(request: Request):
 def metrics(store_id: str, date: Optional[str] = None):
     events = _day_events(store_id, date)
     result = compute_metrics(events, POS_CSV)
+    use_date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     result["store_id"] = store_id
-    result["date"] = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    result["date"] = use_date
     result["as_of"] = datetime.now(timezone.utc).isoformat()
     # EC-43: flag the response when late events were detected in this window
     from .sessions import has_late_events
     result["metrics_pending_late_events"] = has_late_events(events, grace_s=5)
+
+    # Persist today's stats so the CONVERSION_DROP anomaly has a baseline
+    from .metrics import upsert_today_stats
+    upsert_today_stats(result, store_id=store_id, date_str=use_date)
     return result
 
 
@@ -204,12 +332,15 @@ def heatmap(store_id: str, date: Optional[str] = None):
 @app.get("/stores/{store_id}/anomalies")
 def anomalies(store_id: str, date: Optional[str] = None):
     events = _day_events(store_id, date)
-    items = compute_anomalies(events, POS_CSV)
+    use_date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    items = compute_anomalies(
+        events, pos_csv=POS_CSV, store_id=store_id, today_date_str=use_date,
+    )
     return {
         "store_id": store_id,
         "anomalies": items,
         "count": len(items),
-        "date": date or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "date": use_date,
         "as_of": datetime.now(timezone.utc).isoformat(),
     }
 

@@ -19,6 +19,24 @@ from datetime import datetime, timedelta, timezone
 
 from .sessions import build_sessions, _ts
 from .pos import load_and_process_pos, correlate_conversions, POS_CSV_PATH
+from .models import confidence_band, session_confidence
+
+
+def session_confidence_distribution(sessions: list[dict]) -> dict[str, int]:
+    """
+    Tally each session's average-confidence band.
+
+    Returns: {"HIGH": n, "MEDIUM": n, "LOW": n}
+
+    Used by /metrics and /funnel so operators can tell at a glance how much of
+    today's data is reliable. EC-50.
+    """
+    dist = {"HIGH": 0, "MEDIUM": 0, "LOW": 0}
+    for s in sessions:
+        confs = s.get("confs") or []
+        band = session_confidence(confs)
+        dist[band] = dist.get(band, 0) + 1
+    return dist
 
 
 def compute_metrics(events: list[dict], pos_csv: str = POS_CSV_PATH) -> dict:
@@ -75,7 +93,34 @@ def compute_metrics(events: list[dict], pos_csv: str = POS_CSV_PATH) -> dict:
         "status": "OK",
         # LOW confidence = fewer than 20 visitors (results not statistically reliable)
         "data_confidence": "LOW" if unique_visitors < 20 else "OK",
+        # Per-session confidence distribution from raw event confs
+        "session_confidence_distribution": session_confidence_distribution(customer_sessions),
     }
+
+
+def upsert_today_stats(
+    metrics_dict: dict, store_id: str, date_str: str,
+) -> None:
+    """
+    Persist today's headline metrics into the daily_stats table so the
+    CONVERSION_DROP anomaly has a 7-day rolling baseline tomorrow.
+
+    Safe to call on every /metrics request; INSERT OR REPLACE keeps one row
+    per (store_id, date).
+    """
+    if not metrics_dict or metrics_dict.get("status") == "NO_TRAFFIC":
+        return
+    try:
+        from .db import get_repo
+        get_repo().upsert_daily_stats(
+            store_id=store_id,
+            date=date_str,
+            conversion_rate=metrics_dict.get("conversion_rate", 0.0),
+            unique_visitors=metrics_dict.get("unique_visitors", 0),
+            revenue_inr=metrics_dict.get("revenue_inr", 0.0),
+        )
+    except Exception:
+        pass  # never break the request because of stats persistence
 
 
 def _empty_metrics() -> dict:
@@ -94,6 +139,7 @@ def _empty_metrics() -> dict:
         "revenue_per_visitor_inr": 0.0,
         "status": "NO_TRAFFIC",
         "data_confidence": "LOW",
+        "session_confidence_distribution": {"HIGH": 0, "MEDIUM": 0, "LOW": 0},
     }
 
 

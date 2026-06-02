@@ -89,7 +89,11 @@ def compute_funnel(events: list[dict], pos_csv: str = POS_CSV_PATH) -> dict:
             "drop_off_from_previous_pct": drop_off,
         }
 
+    # Per-session confidence distribution (EC-50)
+    from .metrics import session_confidence_distribution
     return {
         "stages": stages,
         "total_sessions": len(customer_sessions),
+        "session_confidence_distribution":
+            session_confidence_distribution(customer_sessions),
     }

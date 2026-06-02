@@ -67,8 +67,12 @@ def build_event(
     if timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=timezone.utc)
 
-    # Add confidence_band to metadata automatically
-    confidence_band = "HIGH" if confidence >= 0.6 else ("MED" if confidence >= 0.4 else "LOW")
+    # Clamp confidence to [0,1] — emit even low-confidence detections (EC-50)
+    safe_conf = max(0.0, min(1.0, confidence))
+
+    # Use the canonical band function (EC-50)
+    from app.models import confidence_band as _band
+    band = _band(safe_conf)
 
     return {
         "event_id": str(uuid.uuid4()),          # unique ID for deduplication
@@ -80,10 +84,10 @@ def build_event(
         "zone_id": zone_id,
         "dwell_ms": dwell_ms,
         "is_staff": is_staff,
-        "confidence": max(0.0, min(1.0, confidence)),  # clamp to [0,1] just in case
+        "confidence": safe_conf,
         "metadata": {
             **(metadata or {}),
-            "confidence_band": confidence_band,
+            "confidence_band": band,
         },
     }
 

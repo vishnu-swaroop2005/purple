@@ -125,6 +125,49 @@ class Event(BaseModel):
 
 # ── Ingest request / response ──────────────────────────────────────────────────
 
+# ── Confidence calibration (EC-50) ────────────────────────────────────────────
+
+def confidence_band(conf: float) -> str:
+    """
+    Map a confidence value to a coarse band.
+
+    Bands:
+      HIGH:   conf >= 0.70
+      MEDIUM: 0.40 <= conf < 0.70
+      LOW:    conf <  0.40
+
+    Low-confidence detections are NEVER dropped — they're labelled instead.
+    EC-50 implementation.
+    """
+    try:
+        c = float(conf)
+    except (TypeError, ValueError):
+        return "LOW"
+    if c >= 0.70:
+        return "HIGH"
+    if c >= 0.40:
+        return "MEDIUM"
+    return "LOW"
+
+
+def session_confidence(event_confs: list[float]) -> str:
+    """
+    Average confidence across all events in a session, then band it.
+
+    Empty list → LOW (no signal).
+    EC-50 implementation.
+    """
+    if not event_confs:
+        return "LOW"
+    try:
+        nums = [float(c) for c in event_confs]
+    except (TypeError, ValueError):
+        return "LOW"
+    if not nums:
+        return "LOW"
+    return confidence_band(sum(nums) / len(nums))
+
+
 class IngestRequest(BaseModel):
     """
     Wrapper for a batch of events sent to POST /events/ingest.

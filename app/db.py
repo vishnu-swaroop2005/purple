@@ -99,7 +99,69 @@ class SQLiteRepo:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_store_visitor ON events(store_id, visitor_id)"
             )
+
+            # Daily aggregate stats used by CONVERSION_DROP anomaly (7-day rolling avg).
+            # One row per (store_id, date). Upserted from compute_metrics on each call.
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS daily_stats (
+                    store_id        TEXT NOT NULL,
+                    date            TEXT NOT NULL,
+                    conversion_rate REAL NOT NULL,
+                    unique_visitors INTEGER NOT NULL,
+                    revenue_inr     REAL NOT NULL,
+                    updated_at      TEXT NOT NULL,
+                    PRIMARY KEY (store_id, date)
+                )
+            """)
             conn.commit()
+
+    def upsert_daily_stats(
+        self, store_id: str, date: str,
+        conversion_rate: float, unique_visitors: int, revenue_inr: float,
+    ) -> None:
+        """Insert or replace today's stats for a store."""
+        from datetime import datetime, timezone
+        with self._conn() as conn:
+            conn.execute("""
+                INSERT INTO daily_stats
+                    (store_id, date, conversion_rate, unique_visitors, revenue_inr, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(store_id, date) DO UPDATE SET
+                    conversion_rate = excluded.conversion_rate,
+                    unique_visitors = excluded.unique_visitors,
+                    revenue_inr     = excluded.revenue_inr,
+                    updated_at      = excluded.updated_at
+            """, (
+                store_id, date,
+                float(conversion_rate), int(unique_visitors), float(revenue_inr),
+                datetime.now(timezone.utc).isoformat(),
+            ))
+            conn.commit()
+
+    def rolling_avg_conversion(
+        self, store_id: str, days: int = 7, exclude_date: str = None,
+    ) -> tuple[float, int]:
+        """
+        Average conversion_rate over the last N days for a store, optionally
+        excluding a specific date (typically today, to avoid self-comparison).
+
+        Returns (avg_rate, n_days_used). avg_rate is 0.0 if no data.
+        Only includes rows where unique_visitors >= 20 (statistically reliable).
+        """
+        with self._conn() as conn:
+            cur = conn.execute("""
+                SELECT conversion_rate
+                FROM daily_stats
+                WHERE store_id = ?
+                  AND unique_visitors >= 20
+                  AND (? IS NULL OR date != ?)
+                ORDER BY date DESC
+                LIMIT ?
+            """, (store_id, exclude_date, exclude_date, days))
+            rates = [row[0] for row in cur.fetchall()]
+        if not rates:
+            return 0.0, 0
+        return sum(rates) / len(rates), len(rates)
 
     def insert_ignore(self, event_dict: dict) -> bool:
         """

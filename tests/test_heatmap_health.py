@@ -21,8 +21,14 @@ class TestHeatmap:
 
     def test_empty_returns_low_confidence(self):
         h = compute_heatmap([], pos_csv="nonexistent.csv")
-        assert h["zones"] == {}
+        # Empty events still surfaces configured zones with status=DEAD_ZONE
+        # or UNKNOWN_NO_COVERAGE; data_confidence stays LOW.
         assert h["data_confidence"] == "LOW"
+        # Either there are no configured zones (zones={}) OR all reported zones
+        # have visit_count=0 and a non-ACTIVE status
+        for zone, z in h["zones"].items():
+            assert z["visit_count"] == 0
+            assert z["status"] in ("DEAD_ZONE", "UNKNOWN_NO_COVERAGE")
 
     def test_zones_aggregated(self):
         events = [
