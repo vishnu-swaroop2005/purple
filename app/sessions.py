@@ -3,6 +3,14 @@ app/sessions.py
 ───────────────
 Session builder — the analytical core of the system.
 
+EDGE CASES SOLVED HERE (Session/Funnel group, prompt 3):
+  EC-41  close_dangling_sessions: any session without an EXIT event gets
+         exit_ts = clip_end_ts and exit_inferred = True.
+  EC-43  within_watermark: detect events that arrived late by more than `grace_s`
+         so /metrics can flag "metrics_pending_late_events".
+  EC-46/47  Empty store + all-staff: build_sessions returns [] safely;
+            callers handle gracefully (covered by metrics.py).
+
 A SESSION is the fundamental unit for all metrics. One session = one visitor's
 entire store visit, regardless of how many individual events they generated.
 
@@ -165,6 +173,70 @@ def build_sessions(events: list[dict]) -> list[dict]:
             sess["entry_ts"] = _ts(sess["events"][0])
 
     return list(sessions.values())
+
+
+def close_dangling_sessions(open_sessions: list[dict], clip_end_ts: datetime) -> list[dict]:
+    """
+    Close any session with no recorded EXIT event.
+
+    Sets exit_ts = clip_end_ts and exit_inferred = True.
+    These sessions are valid for metrics but their dwell time may be truncated.
+
+    Args:
+        open_sessions: list of session dicts (may include closed ones — they're left alone)
+        clip_end_ts:   the cut-off timestamp (typically the last event ts in the clip)
+
+    Returns the same list (mutated in place).
+
+    EC-41 implementation.
+    """
+    if clip_end_ts is not None and clip_end_ts.tzinfo is None:
+        clip_end_ts = clip_end_ts.replace(tzinfo=timezone.utc)
+    for sess in open_sessions:
+        if sess.get("exit_ts") is None:
+            sess["exit_ts"] = clip_end_ts
+            sess["exit_inferred"] = True
+    return open_sessions
+
+
+def within_watermark(event_ts: datetime, now: datetime, grace_s: int = 30) -> bool:
+    """
+    True iff this event arrived within the grace watermark.
+
+    If an event's timestamp is more than `grace_s` seconds in the past relative
+    to `now`, it's "late" and may cause metrics for that window to need
+    recomputation.
+
+    EC-43 implementation.
+    """
+    if event_ts is None or now is None:
+        return False
+    et = event_ts if event_ts.tzinfo else event_ts.replace(tzinfo=timezone.utc)
+    n  = now      if now.tzinfo      else now.replace(tzinfo=timezone.utc)
+    return (n - et).total_seconds() <= grace_s
+
+
+def has_late_events(events: list[dict], grace_s: int = 5) -> bool:
+    """
+    True iff at least one event in this batch has an ingest timestamp gap
+    greater than grace_s seconds relative to its event timestamp.
+
+    Used by GET /metrics to set metrics_pending_late_events=True.
+    We approximate "ingest_ts" with datetime.now(UTC) at read time —
+    if events are mostly from the recent past (live feed), this is fine.
+    For historical replays, this stays False (no real-time semantics).
+    """
+    if not events:
+        return False
+    now = datetime.now(timezone.utc)
+    for e in events:
+        et = _ts(e)
+        # Late = event timestamp is in the past by more than grace_s seconds
+        # BUT only relevant if data is supposed to be live (< 1 hour old)
+        age = (now - et).total_seconds()
+        if 0 <= age <= 3600 and age > grace_s:
+            return True
+    return False
 
 
 def _ts(event: dict) -> datetime:

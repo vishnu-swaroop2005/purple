@@ -175,6 +175,9 @@ def metrics(store_id: str, date: Optional[str] = None):
     result["store_id"] = store_id
     result["date"] = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     result["as_of"] = datetime.now(timezone.utc).isoformat()
+    # EC-43: flag the response when late events were detected in this window
+    from .sessions import has_late_events
+    result["metrics_pending_late_events"] = has_late_events(events, grace_s=5)
     return result
 
 

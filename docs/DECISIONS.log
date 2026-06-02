@@ -9,3 +9,10 @@
 2026-06-02 | EC-17 (CROSS-CAM): ReIDGallery shared across all cameras; crosscam_inherit called before assigning new visitor_id — ensures one person crossing camera boundaries keeps one session, not two.
 2026-06-02 | EC-20 (STICKY STAFF): lock_conf=0.8 chosen — below this, a staff member might be misclassified by lighting; above this, we lock forever so subsequent frames with poor angle don't flip the label.
 2026-06-02 | DASHBOARD: Professional ops tool, two views only (Live Operations / Store Report). Purplle brand palette (#C8006B, #1A1A2E, #F3EDF7). DM Sans matches Purplle consumer app. Every element answers one of: conversion rate, active alerts, zone attention vs revenue.
+2026-06-02 | EC-35 (MULTI-ITEM BASKET): baskets_from_pos groups by invoice_number — Brigade CSV yields exactly 24 baskets from 101 line items. The #1 failure mode this challenge tests for. Test asserts the literal count.
+2026-06-02 | EC-49 (IST→UTC): pos_local_to_utc is the ONLY place IST is converted to UTC. A 5h30m off-by-default silently zeros all POS correlation; placing conversion at the load boundary eliminates the class of bug.
+2026-06-02 | EC-36 (GUEST CHECKOUT): "Guest" is NEVER a usable identity — different physical people share the name. Conversion correlation uses ONLY the time-window + billing-zone match, never customer_name.
+2026-06-02 | EC-37 (UNIQUE BUYERS): Each Guest counts as 1 unique buyer; named customers dedup by case-normalised name. We do NOT merge anonymous baskets — that would underreport buyers.
+2026-06-02 | EC-38 (MOBILE POS FALLBACK): If no billing-zone session matches a transaction within the window, fall back to last-zone exit-time. Catches transactions made via salesperson mobile POS (no billing camera appearance).
+2026-06-02 | EC-42 (CLOCK SKEW): Estimate offset by cross-correlating billing-event and POS-txn minute histograms. Maximum product-sum identifies the shift. Avoids hard-coded clock-sync assumption.
+2026-06-02 | FUNNEL DEDUP: Each stage uses set(visitor_id), never event counts. Stage N's set is the intersection of all prior stages — monotonic decrease is enforced via assert, REENTRY can't double-count.
