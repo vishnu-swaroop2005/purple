@@ -21,6 +21,10 @@ All store endpoints accept an optional ?date=YYYY-MM-DD query parameter.
 
 from __future__ import annotations
 
+import asyncio
+import csv
+import io
+import json
 import logging
 import os
 import time
@@ -205,3 +209,108 @@ def anomalies(store_id: str, date: Optional[str] = None):
         "date": date or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "as_of": datetime.now(timezone.utc).isoformat(),
     }
+
+
+# ── SSE metrics stream (dashboard Band 1) ─────────────────────────────────────
+
+@app.get("/api/live", include_in_schema=False)
+async def stream_metrics(store_id: str = "ST1008", date: Optional[str] = None):
+    """
+    Server-Sent Events stream for the dashboard.
+    Pushes metrics + anomalies + heatmap every 3 seconds.
+    Dashboard connects with: new EventSource('/stream/metrics?store_id=ST1008&date=...')
+    """
+    async def event_generator():
+        while True:
+            try:
+                events = _day_events(store_id, date)
+                payload = {
+                    "metrics":   compute_metrics(events, POS_CSV),
+                    "anomalies": compute_anomalies(events, POS_CSV),
+                    "heatmap":   compute_heatmap(events, POS_CSV),
+                    "funnel":    compute_funnel(events, POS_CSV),
+                    "ts_utc":    datetime.now(timezone.utc).isoformat(),
+                }
+                yield f"data: {json.dumps(payload)}\n\n"
+            except Exception as exc:
+                yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+            await asyncio.sleep(3)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# ── Report export ─────────────────────────────────────────────────────────────
+
+@app.get("/reports/export", include_in_schema=False)
+def report_export(
+    store_id: str = "ST1008",
+    date: Optional[str] = None,
+    format: str = "json",
+):
+    """
+    Export a store report in CSV or JSON format.
+    Used by the dashboard Download buttons.
+    """
+    use_date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    events = _day_events(store_id, date)
+
+    m = compute_metrics(events, POS_CSV)
+    f = compute_funnel(events, POS_CSV)
+    h = compute_heatmap(events, POS_CSV)
+    a = compute_anomalies(events, POS_CSV)
+
+    report = {
+        "store_id":   store_id,
+        "date":       use_date,
+        "metrics":    m,
+        "funnel":     f.get("stages", {}),
+        "heatmap":    h.get("zones", {}),
+        "anomalies":  a,
+        "generated":  datetime.now(timezone.utc).isoformat(),
+    }
+
+    if format == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+
+        # Metrics section
+        writer.writerow(["METRICS"])
+        writer.writerow(["metric", "value"])
+        for k, v in m.items():
+            if not isinstance(v, dict):
+                writer.writerow([k, v])
+
+        # Funnel section
+        writer.writerow([])
+        writer.writerow(["FUNNEL"])
+        writer.writerow(["stage", "count", "drop_off_pct"])
+        for stage, data in f.get("stages", {}).items():
+            writer.writerow([stage, data.get("count", 0), data.get("drop_off_from_previous_pct", 0)])
+
+        # Heatmap section
+        writer.writerow([])
+        writer.writerow(["ZONE HEATMAP"])
+        writer.writerow(["zone", "visit_count", "avg_dwell_ms", "normalised_score"])
+        for zone, data in h.get("zones", {}).items():
+            writer.writerow([zone, data.get("visit_count", 0),
+                             data.get("avg_dwell_ms", 0), data.get("normalised_score", 0)])
+
+        content = buf.getvalue()
+        return StreamingResponse(
+            iter([content]),
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename=report_{store_id}_{use_date}.csv"},
+        )
+
+    # Default: JSON
+    return JSONResponse(
+        content=report,
+        headers={"Content-Disposition": f"attachment; filename=report_{store_id}_{use_date}.json"},
+    )
