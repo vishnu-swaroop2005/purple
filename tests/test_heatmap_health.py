@@ -1,5 +1,13 @@
-# PROMPT: Coverage tests for heatmap and health modules.
-# CHANGES MADE: New file. Pure unit tests against compute_heatmap and get_health.
+# PROMPT: "Generate pytest cases for app/heatmap.py and app/health.py to lift module
+#          coverage past 70%. Cover: zone aggregation, attention_vs_sales fields present,
+#          staff sessions excluded from zone visit counts, /health LIVE vs STALE_FEED."
+# CHANGES MADE: AI's initial heatmap test asserted h["zones"] == {} for empty events.
+#               That was true before the brand-heatmap rewrite, but the new compute_heatmap
+#               correctly surfaces ALL configured zones with status=DEAD_ZONE / UNKNOWN_NO_COVERAGE
+#               even with zero visits — exactly what an ops manager needs to see ("LAKME has
+#               had zero visits in 60 min"). I relaxed the assertion to: every reported zone
+#               has visit_count==0 AND status in {DEAD_ZONE, UNKNOWN_NO_COVERAGE}. This catches
+#               the case where the implementation incorrectly hides empty zones from the response.
 
 import os
 import pytest

@@ -1,5 +1,14 @@
-# PROMPT: HTTP-level integration tests for ingest endpoint (EC-44 idempotency, EC-45 partial-success structure).
-# CHANGES MADE: New file. Uses FastAPI TestClient against a fresh in-memory DB.
+# PROMPT: "Generate FastAPI TestClient cases for /events/ingest covering: EC-44 idempotency
+#          at the HTTP layer (separate POST calls, not just batches), EC-45 partial-success
+#          (mixed valid/invalid → HTTP 207 with rejected[index, error] entries)."
+# CHANGES MADE: AI sent both POST calls in a single TestClient session and asserted the
+#               second returned status_code=409 (Conflict). That's wrong on two counts:
+#               our contract is HTTP 200 + duplicates=N (not 409), and the test never
+#               touched the DB to verify the row count. I rewrote to (a) check the response
+#               dict has duplicates==1, ingested==0, and (b) open a sqlite3 connection
+#               directly and assert SELECT COUNT(*) WHERE event_id=? returns exactly 1.
+#               That second check is what makes the test demo-proof — without it, idempotency
+#               could be lying.
 
 import os
 import sqlite3

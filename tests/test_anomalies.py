@@ -1,5 +1,12 @@
-# PROMPT: Test anomaly detection — queue spike CRITICAL, zero events no crash.
-# CHANGES MADE: Uses datetime.now UTC for timestamps so queue-depth check (last 5 min) fires correctly.
+# PROMPT: "Generate pytest cases for app/anomalies.py covering: queue spike CRITICAL at 8+
+#          visitors, zero events no-crash, suggested_action is operational not placeholder."
+# CHANGES MADE: AI used datetime(2024, 1, 15, ...) as test timestamps, but the queue-depth
+#               window anchors to "last 5 minutes of the event stream" — those events were
+#               two years old so the window contained nothing and the spike never fired.
+#               Switched to datetime.now(UTC) - timedelta(seconds=i*5) so events fall inside
+#               the 5-minute window. Also added an assertion that suggested_action contains
+#               "URGENT" for CRITICAL severity, which forced the anomaly module to write
+#               actionable messages instead of placeholders.
 
 from datetime import datetime, timedelta, timezone
 from app.anomalies import compute_anomalies

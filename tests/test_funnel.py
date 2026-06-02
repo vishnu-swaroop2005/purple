@@ -1,5 +1,10 @@
-# PROMPT: Test funnel counts and REENTRY dedup in funnel.
-# CHANGES MADE: Builds sessions directly; passes nonexistent POS CSV so no file dependency.
+# PROMPT: "Generate pytest cases for app/funnel.py covering: REENTRY dedup, monotonic
+#          decrease through all 4 stages, missing POS CSV safe-fallback. Use the session
+#          model (visitor_id sets), not raw event counts."
+# CHANGES MADE: AI's first draft counted REENTRY as a new entry — it summed ENTRY+REENTRY
+#               event rows for stage_entry. I rewrote the test to use a single visitor with
+#               an ENTRY then a REENTRY event and assert stage_entry == 1, then added a
+#               monotonicity assertion (each stage ≤ previous) to catch any future regression.
 
 from app.funnel import compute_funnel
 

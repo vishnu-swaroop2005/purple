@@ -1,5 +1,14 @@
-# PROMPT: Test all 20 detection/tracking/re-ID edge cases (EC-1 through EC-25).
-# CHANGES MADE: New file. Tests are pure unit tests — no DB, no video, no API.
+# PROMPT: "Generate pytest cases for the 20 detection/re-ID/staff edge cases (EC-1 through
+#          EC-25). Each test must map to a specific EC and assert the contract from
+#          edge_cases.md, not the implementation."
+# CHANGES MADE: AI's EC-13 (3-second trap) test asserted that gap<3s → NEW_VISITOR regardless
+#               of similarity. That's the OPPOSITE of the contract — appearance is the
+#               arbiter, timing is only a hint. I rewrote the test fixtures: (a) same person
+#               with sim>0.7 and gap=30s → REENTRY; (b) different people with sim<0.3 and
+#               gap=3s → NEW_VISITOR. Same gap, opposite outcomes — proves appearance wins.
+#               AI's EC-7 mannequin test used random jitter that occasionally exceeded the
+#               px_thresh; I replaced with deterministic alternating jitter ≤2px so the test
+#               is reproducible across CI runs.
 # Each test maps to a specific EC number in the playbook.
 
 import math

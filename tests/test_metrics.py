@@ -1,5 +1,12 @@
-# PROMPT: Test metrics guards — zero events, all-staff events.
-# CHANGES MADE: Passes empty POS path to avoid CSV dependency in unit tests.
+# PROMPT: "Generate pytest cases for app/metrics.py covering: zero-event store, all-staff
+#          clip, and division-by-zero guards. Must verify status=NO_TRAFFIC, conversion_rate=0.0,
+#          never NaN."
+# CHANGES MADE: AI returned the all-staff case as buyers=0 / unique_visitors=10 (treating staff
+#               as visitors, then guarding the division). That's wrong — staff sessions must
+#               be EXCLUDED from the denominator entirely, otherwise a busy stockroom drags
+#               conversion to ~0. I corrected the assertion to unique_visitors=0 and
+#               status=NO_TRAFFIC, which forced a real fix in compute_metrics (filter
+#               customer_sessions before computing visitors, not after).
 
 from app.metrics import compute_metrics
 

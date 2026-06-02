@@ -202,10 +202,53 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard():
-    """Serve the analytics dashboard."""
+    """Serve the analytics dashboard at the root."""
     html_path = os.path.join(_static_dir, "index.html")
     with open(html_path, encoding="utf-8") as f:
         return HTMLResponse(content=f.read())
+
+
+@app.get("/dashboard/", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+async def dashboard_alias():
+    """Dashboard alias — /dashboard/ serves the same page as /."""
+    html_path = os.path.join(_static_dir, "index.html")
+    with open(html_path, encoding="utf-8") as f:
+        return HTMLResponse(content=f.read())
+
+
+@app.get("/dashboard/stream/{store_id}", include_in_schema=False)
+async def dashboard_sse(store_id: str, date: Optional[str] = None):
+    """
+    Server-Sent Events stream for the dashboard at /dashboard/.
+
+    Every 2 seconds emits a JSON payload:
+        {conversion_rate, unique_visitors, buyers,
+         current_queue_depth, revenue_inr, ts_utc}
+    """
+    async def event_generator():
+        while True:
+            try:
+                events = _day_events(store_id, date)
+                m = compute_metrics(events, POS_CSV)
+                payload = {
+                    "conversion_rate":     m.get("conversion_rate", 0.0),
+                    "unique_visitors":     m.get("unique_visitors", 0),
+                    "buyers":              m.get("buyers", 0),
+                    "current_queue_depth": m.get("current_queue_depth", 0),
+                    "revenue_inr":         m.get("revenue_inr", 0.0),
+                    "ts_utc":              datetime.now(timezone.utc).isoformat(),
+                }
+                yield f"data: {json.dumps(payload)}\n\n"
+            except Exception as exc:
+                yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+            await asyncio.sleep(2)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # ── MJPEG video stream ─────────────────────────────────────────────────────────
