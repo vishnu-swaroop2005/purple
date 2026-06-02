@@ -8,6 +8,7 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+uvicorn_err.txt
 data/cctv/
 data/pipeline_run.log
 *.zip
