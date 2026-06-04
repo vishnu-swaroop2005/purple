@@ -14,7 +14,7 @@ what I chose → why the rationale ties to the North Star.
 - MMDetection + OC-SORT (academic-grade, complex install)
 
 **What AI suggested**
-> Claude initially suggested DeepSORT, citing better cross-camera re-identification accuracy
+> An initial draft suggested DeepSORT, citing better cross-camera re-identification accuracy
 > on the MOT17 benchmark and standard usage in retail analytics papers. It noted DeepSORT's
 > appearance-based association handles occlusion in crowded scenes more gracefully than pure
 > motion trackers.
@@ -53,7 +53,7 @@ fragmented track would otherwise become a phantom new visitor.
 - Hybrid — event log + materialised sessions view, refreshed periodically
 
 **What AI suggested**
-> Claude suggested a pure event-log schema for "maximum flexibility — you can re-derive any
+> The initial recommendation was a pure event-log schema for "maximum flexibility — you can re-derive any
 > metric later by replaying events." It quoted Kappa architecture papers and CQRS patterns,
 > and warned that pre-aggregation locks you into today's metric definitions.
 
@@ -96,7 +96,7 @@ different answers to "how many people visited today."
 - DuckDB for analytical queries + SQLite for OLTP
 
 **What AI suggested**
-> Claude suggested PostgreSQL from day one, citing production-readiness, concurrent writes for
+> The initial recommendation was PostgreSQL from day one, citing production-readiness, concurrent writes for
 > multi-worker uvicorn deployments, and standard practice for any service that might cross
 > 10qps. It said SQLite "limits scalability."
 

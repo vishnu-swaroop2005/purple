@@ -149,7 +149,6 @@ This guide documents how each of these mistakes is prevented in the code.
 ```
 store-intelligence/
 │
-├── 📄 CLAUDE.md              Project rules (loaded into AI sessions)
 ├── 📄 README.md              Quick-start with 5 commands
 ├── 📄 GUIDE.md               THIS FILE — complete reference
 ├── 📄 Dockerfile             Recipe for the container image

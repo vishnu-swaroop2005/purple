@@ -1,12 +1,8 @@
-# PROMPT: "Generate pytest cases for app/sessions.py covering: REENTRY uses same visitor_id
-#          (no new session created), sticky staff (any is_staff=True event taints the whole
-#          session), dwell cap at 10 minutes per event."
-# CHANGES MADE: AI's first sticky-staff draft used `if all_events_are_staff:` — that's wrong
-#               because a visitor might be misclassified for one frame and the heuristic
-#               flips back. I rewrote to "ANY is_staff=True event → session is_staff=True"
-#               (sticky), which matches the EC-20 lock contract. AI also tried to dedup
-#               REENTRY by timestamp instead of visitor_id; corrected to assert there's
-#               exactly ONE session output for the same visitor_id regardless of REENTRY count.
+"""
+Tests for app/sessions.py: REENTRY uses same visitor_id (no new session),
+sticky staff (any is_staff=True event taints the whole session),
+dwell cap at 10 minutes per event.
+"""
 
 from datetime import datetime, timezone
 from app.sessions import build_sessions

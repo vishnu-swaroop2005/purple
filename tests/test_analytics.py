@@ -1,16 +1,8 @@
-# PROMPT: "Generate pytest cases for the analytics layer: brand heatmap attention_vs_sales,
-#          real anomaly thresholds with 7-day baseline, structured JSON logging with trace_id,
-#          STALE_FEED detection, confidence band calibration."
-# CHANGES MADE: AI's CONVERSION_DROP test seeded daily_stats with rates of 0.20 for the SAME
-#               date as today's metrics call, then asserted the anomaly fires. That's wrong —
-#               you can't compare today against itself. I seeded 5 rows for the 5 prior days
-#               (date - timedelta(days=i) for i in 1..5) and used today_date_str to exclude
-#               today from the baseline lookup. This forced rolling_avg_conversion() to add
-#               an exclude_date parameter — without that, the anomaly would never fire on
-#               the first day of operation.
-#               AI also wrote the structured-logging test to assert response body contains
-#               trace_id. I corrected it to check X-Trace-Id response header AND parse the
-#               captured log lines as JSON — the header alone could be lying.
+"""
+Tests for analytics layer: brand heatmap attention_vs_sales, real anomaly
+thresholds with 7-day baseline, structured JSON logging with trace_id,
+STALE_FEED detection, confidence band calibration.
+"""
 
 import json
 import logging

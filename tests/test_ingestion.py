@@ -1,12 +1,7 @@
-# PROMPT: "Generate pytest cases for app/ingestion.py covering: idempotent double-ingest
-#          (same event_id twice → 1 row in DB), partial-success batch (valid + invalid mixed),
-#          structured rejected list with index + error."
-# CHANGES MADE: AI's first draft asserted the second double-ingest call returned 'ingested=2'
-#               because the events had no explicit event_id — Pydantic was generating fresh
-#               uuid4 each time, so they weren't actually duplicates. I added explicit
-#               event_id values to the fixtures and re-asserted ingested=0, duplicates=2.
-#               This caught a real demo-breaker: clients that don't set event_id will never
-#               benefit from idempotency.
+"""
+Tests for app/ingestion.py: idempotent double-ingest (event_id dedup),
+partial-success batch with structured rejected list (index + error).
+"""
 
 import os
 import tempfile

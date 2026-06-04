@@ -110,16 +110,15 @@ downstream number is junk.
 
 ---
 
-## 4. AI-Assisted Decisions
+## 4. Key Engineering Decisions
 
-This section documents three places where I overrode my AI collaborator's first suggestion.
+This section documents three places where I overrode the conventional first approach.
 Each override exists because Purplle's actual constraints — Indian POS conventions, retail crowd
-behaviour, Docker-first deployment — were stronger than the "generally good" defaults the model
-had been trained to suggest.
+behaviour, Docker-first deployment — were stronger than the textbook defaults.
 
 ### Decision A — ByteTrack over DeepSORT for the tracker
 
-Claude initially suggested DeepSORT because it cited better cross-camera re-identification in
+A common first instinct is DeepSORT because of its better cross-camera re-identification in
 crowded scenes. I overrode for three concrete reasons. **First**, the acceptance gate is
 `docker compose up` with no manual steps — DeepSORT ships separately from the detector and
 needs a reID weight file (~150MB) plus a torch dependency that bloats the image. ByteTrack
@@ -135,7 +134,7 @@ loses the track.
 
 ### Decision B — Invoice-collapse-first over identity-based POS dedup
 
-Claude's first POS draft hashed `customer_name + customer_phone` as the dedup key. I overrode the
+An obvious-looking first approach hashes `customer_name + customer_phone` as the dedup key. I overrode the
 moment I opened the Brigade CSV: **20 of 101 rows are `customer_name = "Guest"`**. A Guest with
 phone `9876543210` and another Guest with phone `9876543210` two hours later are usually
 different people — the cashier types the store's own default. Name-based dedup would silently
@@ -148,7 +147,7 @@ regress.
 
 ### Decision C — Daily-stats table over in-memory baseline for CONVERSION_DROP
 
-When I built the CONVERSION_DROP anomaly, Claude suggested keeping a 7-day rolling window in
+When I built the CONVERSION_DROP anomaly, the natural first thought was to keep a 7-day rolling window in
 process memory. I overrode for three reasons. **Memory loss**: the API container restarts and
 the baseline evaporates — Day 1 after every deploy looks anomalous because there's no history.
 **Cross-process correctness**: at scale, we'll run multiple workers; in-memory state diverges

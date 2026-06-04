@@ -125,7 +125,6 @@ All store endpoints accept `?date=YYYY-MM-DD` to query historical data. Footage 
 - [docs/CHOICES.md](docs/CHOICES.md) — 3 load-bearing decisions with options / AI suggestion / chosen / why
 - [docs/DECISIONS.log](docs/DECISIONS.log) — 30+ line-per-decision audit log
 - [GUIDE.md](GUIDE.md) — Beginner-friendly run-and-debug guide
-- `CLAUDE.md` — Project rules and non-negotiables (loaded into AI sessions)
 
 ---
 

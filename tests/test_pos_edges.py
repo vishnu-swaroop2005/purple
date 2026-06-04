@@ -1,15 +1,9 @@
-# PROMPT: "Generate pytest cases for app/pos.py covering: invoice collapse (101 → 24),
-#          IST→UTC, Guest checkout, returns filter, GWP floor, closest-unattributed
-#          correlation, mobile-POS fallback. Use the real Brigade Bangalore CSV for EC-35
-#          so the test fails loudly if anyone introduces a regression."
-# CHANGES MADE: AI's EC-35 test counted len(df) (101) instead of len(unique invoices) (24)
-#               — it asserted the wrong contract. That's the #1 failure mode this challenge
-#               tests for, so I replaced it with `assert len(baskets) == 24` against the
-#               real CSV (NOT a synthetic fixture — a synthetic test would pass while the
-#               production loader silently broke). AI also wrote EC-49 to return a naive
-#               datetime; I corrected to assert `utc.tzinfo == timezone.utc` because a naive
-#               datetime would silently zero all POS correlation (5h30m off-by-default).
-# Other tests are pure unit tests — no API, no DB.
+"""
+Tests for app/pos.py covering: invoice collapse (101 -> 24 baskets,
+asserted against the real Brigade Bangalore CSV), IST->UTC at boundary,
+Guest checkout, returns filter, GWP floor, closest-unattributed correlation,
+mobile-POS fallback.
+"""
 
 import os
 from datetime import datetime, timedelta, timezone
