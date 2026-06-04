@@ -17,3 +17,7 @@ scripts/__pycache__/
 dist/
 build/
 .pytest_cache/
+
+CLAUDE.md
+.claude/
+
